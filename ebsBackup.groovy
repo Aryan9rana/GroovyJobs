@@ -33,10 +33,6 @@ pipeline {
         )
     }
 
-    environment {
-        CHECK_FLAG = "${params.DRY_RUN ? '--check' : ''}"
-    }
-
     stages {
         stage('Checkout Code') {
             steps {
@@ -46,12 +42,15 @@ pipeline {
 
         stage('Run Disk Health & EBS Snapshot Playbook') {
             steps {
-                sh """
-                    ansible-playbook ebs_backup_manager.yml \
-                    ${env.CHECK_FLAG} \
-                    -e "region=${params.AWS_REGION}" \
-                    -e "retention=${params.RETENTION_DAYS}"
-                """
+                script {
+                    def checkFlag = params.DRY_RUN ? '--check' : ''
+                    sh """
+                        ansible-playbook ebs_backup_manager.yml \
+                        ${checkFlag} \
+                        -e "region=${params.AWS_REGION}" \
+                        -e "retention=${params.RETENTION_DAYS}"
+                    """
+                }
             }
         }
     }
