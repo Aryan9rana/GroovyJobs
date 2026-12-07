@@ -63,7 +63,7 @@
 
     - name: Calculate Expiration Cutoff Date
       ansible.builtin.set_fact:
-        cutoff_date: "{{ '%Y-%m-%dT%H:%M:%S' | strftime(ansible_date_time.epoch | int - (retention_days * 86400)) }}"
+        cutoff_date: "{{ '%Y-%m-%dT%H:%M:%S' | strftime((ansible_date_time.epoch | int) - ((retention_days | int) * 86400)) }}"
       vars:
         ansible_date_time:
           epoch: "{{ lookup('pipe', 'date +%s') }}"
