@@ -5,7 +5,7 @@
   gather_facts: false
 
   vars:
-    aws_region: "{{ region | default('ap-south-1') }}"
+    aws_region: "{{ region | default('us-east-1') }}"
     retention_days: "{{ retention | default(7) | int }}"
     disk_threshold_pct: 85
 
@@ -21,6 +21,7 @@
         fi
       register: health_check
       changed_when: false
+      check_mode: false
 
     - name: Display Linux Storage Health
       ansible.builtin.debug:
@@ -55,8 +56,8 @@
     - name: 4. Find Existing Managed Snapshots for Cleanup
       amazon.aws.ec2_snapshot_info:
         region: "{{ aws_region }}"
-        owner_ids: ["self"]
         filters:
+          "owner-id": "self"
           "tag:ManagedBy": "Jenkins-Ansible"
       register: all_managed_snapshots
 
