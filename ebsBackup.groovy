@@ -1,5 +1,5 @@
 pipeline {
-    agent { label 'amazon-linux' }
+    agent { label 'build-server' }
 
     triggers {
         // Runs automatically every night at 2:00 AM
