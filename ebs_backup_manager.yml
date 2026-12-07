@@ -1,0 +1,84 @@
+---
+- name: Linux Disk Health Check & Automated AWS EBS Backup Lifecycle
+  hosts: localhost
+  connection: local
+  gather_facts: false
+
+  vars:
+    aws_region: "{{ region | default('ap-south-1') }}"
+    retention_days: "{{ retention | default(7) | int }}"
+    disk_threshold_pct: 85
+
+  tasks:
+    - name: 1. Check Linux Root Disk & Inode Utilization
+      ansible.builtin.shell: |
+        DISK_USE=$(df -h / | awk 'NR==2 {gsub("%",""); print $5}')
+        INODE_USE=$(df -i / | awk 'NR==2 {gsub("%",""); print $5}')
+        echo "Disk Usage: ${DISK_USE}% | Inode Usage: ${INODE_USE}%"
+        if [ "$DISK_USE" -ge "{{ disk_threshold_pct }}" ] || [ "$INODE_USE" -ge "{{ disk_threshold_pct }}" ]; then
+          echo "WARNING: Storage threshold exceeded!"
+          exit 1
+        fi
+      register: health_check
+      changed_when: false
+
+    - name: Display Linux Storage Health
+      ansible.builtin.debug:
+        msg: "{{ health_check.stdout }}"
+
+    - name: 2. Find All EBS Volumes Tagged Backup=true
+      amazon.aws.ec2_vol_info:
+        region: "{{ aws_region }}"
+        filters:
+          "tag:Backup": "true"
+      register: backup_volumes
+
+    - name: Notice if No Tagged Volumes Found
+      ansible.builtin.debug:
+        msg: "No EBS volumes found with tag Backup=true in {{ aws_region }}."
+      when: backup_volumes.volumes | length == 0
+
+    - name: 3. Create Point-in-Time EBS Snapshots
+      amazon.aws.ec2_snapshot:
+        region: "{{ aws_region }}"
+        volume_id: "{{ item.id }}"
+        description: "Automated Jenkins-Ansible backup of {{ item.id }}"
+        snapshot_tags:
+          Name: "auto-backup-{{ item.id }}"
+          ManagedBy: "Jenkins-Ansible"
+          RetentionDays: "{{ retention_days }}"
+        wait: true
+      loop: "{{ backup_volumes.volumes }}"
+      register: created_snapshots
+      when: backup_volumes.volumes | length > 0
+
+    - name: 4. Find Existing Managed Snapshots for Cleanup
+      amazon.aws.ec2_snapshot_info:
+        region: "{{ aws_region }}"
+        owner_ids: ["self"]
+        filters:
+          "tag:ManagedBy": "Jenkins-Ansible"
+      register: all_managed_snapshots
+
+    - name: Calculate Expiration Cutoff Date
+      ansible.builtin.set_fact:
+        cutoff_date: "{{ '%Y-%m-%dT%H:%M:%S' | strftime(ansible_date_time.epoch | int - (retention_days * 86400)) }}"
+      vars:
+        ansible_date_time:
+          epoch: "{{ lookup('pipe', 'date +%s') }}"
+
+    - name: 5. Delete Snapshots Older Than Retention Period
+      amazon.aws.ec2_snapshot:
+        region: "{{ aws_region }}"
+        snapshot_id: "{{ item.snapshot_id }}"
+        state: absent
+      loop: "{{ all_managed_snapshots.snapshots }}"
+      when: item.start_time[:19] < cutoff_date
+      register: deleted_snapshots
+
+    - name: 6. Print Backup & Cleanup Summary
+      ansible.builtin.debug:
+        msg:
+          - "Region: {{ aws_region }}"
+          - "Volumes backed up: {{ backup_volumes.volumes | length }}"
+          - "Expired snapshots pruned (older than {{ retention_days }} days): {{ deleted_snapshots.results | default([]) | selectattr('changed', 'equalto', true) | list | length }}"
