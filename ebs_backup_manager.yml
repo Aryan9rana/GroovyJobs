@@ -61,11 +61,6 @@
           "tag:ManagedBy": "Jenkins-Ansible"
       register: all_managed_snapshots
 
-    - name: Calculate Expiration Cutoff Epoch (UTC)
-      ansible.builtin.set_fact:
-        now_epoch: "{{ lookup('pipe', 'date -u +%s') | int }}"
-        retention_seconds: "{{ (retention_days | int) * 86400 }}"
-
     - name: 5. Delete Snapshots Older Than Retention Period
       amazon.aws.ec2_snapshot:
         region: "{{ aws_region }}"
@@ -73,8 +68,8 @@
         state: absent
       loop: "{{ all_managed_snapshots.snapshots }}"
       vars:
-        snap_epoch: "{{ (item.start_time[:19] | to_datetime('%Y-%m-%dT%H:%M:%S')).strftime('%s') | int }}"
-      when: (now_epoch | int) - (snap_epoch | int) >= (retention_seconds | int)
+        snap_age_seconds: "{{ (now(utc=true) - (item.start_time[:19] | to_datetime('%Y-%m-%dT%H:%M:%S'))).total_seconds() | int }}"
+      when: (snap_age_seconds | int) >= ((retention_days | int) * 86400)
       register: deleted_snapshots
 
     - name: 6. Print Backup & Cleanup Summary
