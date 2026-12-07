@@ -57,7 +57,6 @@
       amazon.aws.ec2_snapshot_info:
         region: "{{ aws_region }}"
         filters:
-          "owner-id": "self"
           "tag:ManagedBy": "Jenkins-Ansible"
       register: all_managed_snapshots
 
